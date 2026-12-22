@@ -115,7 +115,7 @@ const shiftThemes = {
 const today = new Date();
 const currentYear = today.getFullYear();
 const currentMonth = today.getMonth() + 1;
-const yearOptions = [currentYear, currentYear - 1];
+const yearOptions = [currentYear + 1, currentYear, currentYear - 1];
 
 const translateLeaveType = (type) => leaveTypeLabels[type] || type || "—";
 
