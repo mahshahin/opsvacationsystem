@@ -9,7 +9,8 @@
    ========================================================= */
 
 /* على الشاشة: عناصر الطباعة فقط تكون مخفية */
-.print-only {
+.print-only,
+.summary-print-header {
     display: none;
 }
 
@@ -139,5 +140,118 @@
         font-size: 9px;
         line-height: 1.3;
         padding: 1px 0;
+    }
+
+    /* =========================================================
+       طباعة ملخص توزيع الورديات على الموظفين بشكل مستقل
+       ========================================================= */
+    .summary-print-section {
+        display: none !important;
+    }
+
+    body.printing-summary .roster-only-print {
+        display: none !important;
+    }
+
+    body.printing-summary .summary-print-section {
+        display: block !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        overflow: visible !important;
+        background: #fff !important;
+        border-radius: 0 !important;
+        --tw-ring-shadow: 0 0 #0000 !important;
+    }
+
+    body.printing-summary .summary-print-header {
+        display: block !important;
+        text-align: center !important;
+        border: 2px solid #1e293b !important;
+        background-color: #f8fafc !important;
+        padding: 10px 14px !important;
+        margin-bottom: 10px !important;
+        border-radius: 6px !important;
+        page-break-inside: avoid;
+        break-inside: avoid;
+    }
+
+    body.printing-summary .summary-print-header h2 {
+        font-size: 16px !important;
+        font-weight: 900 !important;
+        color: #0f172a !important;
+        margin: 0 0 4px 0 !important;
+    }
+
+    body.printing-summary .summary-print-header p {
+        font-size: 11px !important;
+        font-weight: 700 !important;
+        color: #334155 !important;
+        margin: 2px 0 !important;
+    }
+
+    body.printing-summary .summary-print-body {
+        max-height: none !important;
+        opacity: 1 !important;
+        overflow: visible !important;
+        transition: none !important;
+    }
+
+    body.printing-summary .summary-print-body > div {
+        border-top: none !important;
+    }
+
+    body.printing-summary .summary-stats-grid {
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+        gap: 8px !important;
+        padding: 0 0 10px 0 !important;
+        background: #fff !important;
+        border-bottom: none !important;
+        page-break-inside: avoid;
+        break-inside: avoid;
+    }
+
+    body.printing-summary .summary-stats-grid > div {
+        padding: 8px 10px !important;
+        border: 1px solid #94a3b8 !important;
+        border-radius: 6px !important;
+    }
+
+    body.printing-summary .summary-table-wrap {
+        overflow: visible !important;
+    }
+
+    body.printing-summary .summary-print-table {
+        width: 100% !important;
+        min-width: 0 !important;
+        border-collapse: collapse !important;
+        font-size: 10.5px !important;
+    }
+
+    body.printing-summary .summary-print-table thead {
+        display: table-header-group;
+    }
+
+    body.printing-summary .summary-print-table tbody {
+        display: table-row-group;
+    }
+
+    body.printing-summary .summary-print-table tr {
+        page-break-inside: avoid;
+        break-inside: avoid;
+    }
+
+    body.printing-summary .summary-print-table th,
+    body.printing-summary .summary-print-table td {
+        border: 1px solid #475569 !important;
+        padding: 5px 6px !important;
+    }
+
+    body.printing-summary .summary-print-table thead th {
+        background-color: #e2e8f0 !important;
+        color: #0f172a !important;
+        font-weight: 800 !important;
     }
 }

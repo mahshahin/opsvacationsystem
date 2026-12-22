@@ -11,6 +11,7 @@ import {
   Maximize2,
   Minimize2,
   Search,
+  Printer,
 } from "lucide-react";
 
 const API_URL = import.meta.env.VITE_API_URL || "";
@@ -551,8 +552,40 @@ const RosterManagement = () => {
     warnings: [],
   });
 
+  useEffect(() => {
+    const cleanupPrintMode = () => {
+      document.body.classList.remove("printing-summary");
+    };
+    window.addEventListener("afterprint", cleanupPrintMode);
+    return () => {
+      window.removeEventListener("afterprint", cleanupPrintMode);
+      cleanupPrintMode();
+    };
+  }, []);
+
   const handlePrint = () => {
+    document.body.classList.remove("printing-summary");
     window.print();
+  };
+
+  const handlePrintSummary = () => {
+    setIsSummaryOpen(true);
+    document.body.classList.add("printing-summary");
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        window.print();
+      }, 60);
+    });
+  };
+
+  const summarySortLabels = {
+    "total-desc": "الأكثر ورديات",
+    "total-asc": "الأقل ورديات",
+    "code-asc": "حسب الكود",
+    "leader-desc": "الأكثر رؤساء نوبة",
+    "shift1-desc": "الأكثر بالأولى",
+    "shift2-desc": "الأكثر بالثانية",
+    "shift3-desc": "الأكثر بالثالثة",
   };
 
   const closeConfirmDialog = () => {
@@ -3049,7 +3082,7 @@ const RosterManagement = () => {
         dir="rtl"
       >
         <div className="mx-auto w-full">
-          <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="roster-only-print mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div>
               <h1 className="text-2xl font-black text-slate-800 md:text-3xl">
                 إدارة الروستر
@@ -3187,7 +3220,7 @@ const RosterManagement = () => {
             </span>
           </div>
 
-          <div className="mb-4 rounded-xl border-2 border-black bg-[#ffe600] p-4 text-center shadow-sm print-banner">
+          <div className="roster-only-print mb-4 rounded-xl border-2 border-black bg-[#ffe600] p-4 text-center shadow-sm print-banner">
             <h2 className="mb-1 text-lg font-black text-red-600 md:text-xl">
               {monthNames[month - 1]} {year}
             </h2>
@@ -3359,8 +3392,8 @@ const RosterManagement = () => {
             <div
               className={
                 isRosterFullscreen
-                  ? "max-h-[85vh] overflow-auto shrink-0 rounded-xl border border-slate-200 bg-white shadow-sm print:w-full print:overflow-visible"
-                  : "max-h-[78vh] overflow-auto shrink-0 rounded-xl border border-slate-200 bg-white shadow-sm print:w-full print:overflow-visible"
+                  ? "roster-only-print max-h-[85vh] overflow-auto shrink-0 rounded-xl border border-slate-200 bg-white shadow-sm print:w-full print:overflow-visible"
+                  : "roster-only-print max-h-[78vh] overflow-auto shrink-0 rounded-xl border border-slate-200 bg-white shadow-sm print:w-full print:overflow-visible"
               }
             >
               <table
@@ -3608,13 +3641,26 @@ const RosterManagement = () => {
             </div>
           </div>
 
-          <div className="mt-8 overflow-hidden rounded-xl border border-indigo-200 bg-white shadow-md ring-1 ring-black/5 no-print">
-            <button
-              type="button"
-              onClick={() => setIsSummaryOpen((prev) => !prev)}
-              className="flex w-full items-center justify-between gap-3 bg-gradient-to-l from-indigo-700 to-blue-600 px-4 py-4 text-right transition hover:from-indigo-800 hover:to-blue-700 md:px-5"
-            >
-              <div className="min-w-0">
+          <div className="summary-print-section mt-8 overflow-hidden rounded-xl border border-indigo-200 bg-white shadow-md ring-1 ring-black/5">
+            <div className="summary-print-header">
+              <h2>ملخص توزيع الورديات على الموظفين</h2>
+              <p>
+                شهر {monthNames[month - 1]} {year} — عدد الموظفين:{" "}
+                {visibleEmployeeRosterSummary.length} — الترتيب:{" "}
+                {summarySortLabels[summarySort] || "الأكثر ورديات"}
+                {summarySearch.trim()
+                  ? ` — بحث: "${summarySearch.trim()}"`
+                  : ""}
+              </p>
+              <p>تاريخ الطباعة: {new Date().toLocaleDateString("ar-EG")}</p>
+            </div>
+
+            <div className="no-print flex w-full items-center justify-between gap-3 bg-gradient-to-l from-indigo-700 to-blue-600 px-4 py-4 text-right transition hover:from-indigo-800 hover:to-blue-700 md:px-5">
+              <button
+                type="button"
+                onClick={() => setIsSummaryOpen((prev) => !prev)}
+                className="min-w-0 flex-1 text-right"
+              >
                 <div className="flex items-center gap-2">
                   <div className="rounded-lg bg-white/20 p-1.5 backdrop-blur-sm"><Users className="text-white" size={18} /></div>
                   <h3 className="text-lg font-black text-white">
@@ -3625,30 +3671,46 @@ const RosterManagement = () => {
                   يوضح نصيب كل موظف من إجمالي الورديات وعدد أيام الإجازات
                   المعتمدة خلال الشهر
                 </p>
-              </div>
+              </button>
 
-              <div className="flex shrink-0 items-center gap-3">
+              <div className="flex shrink-0 items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handlePrintSummary}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/15 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-white/25"
+                  title="طباعة ملخص توزيع الورديات"
+                >
+                  <Printer size={14} />
+                  طباعة الملخص
+                </button>
                 <span className="rounded-full bg-white/20 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-sm border border-white/10">
                   {visibleEmployeeRosterSummary.length} موظف
                 </span>
-                <ChevronDown
-                  size={20}
-                  className={`text-white/80 transition-transform duration-300 ${
-                    isSummaryOpen ? "rotate-180" : ""
-                  }`}
-                />
+                <button
+                  type="button"
+                  onClick={() => setIsSummaryOpen((prev) => !prev)}
+                  className="rounded-lg p-1 text-white/80 transition hover:bg-white/15 hover:text-white"
+                  aria-label={isSummaryOpen ? "إخفاء الملخص" : "إظهار الملخص"}
+                >
+                  <ChevronDown
+                    size={20}
+                    className={`transition-transform duration-300 ${
+                      isSummaryOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
               </div>
-            </button>
+            </div>
 
             <div
-              className={`overflow-hidden transition-all duration-500 ease-in-out ${
+              className={`summary-print-body overflow-hidden transition-all duration-500 ease-in-out ${
                 isSummaryOpen
                   ? "max-h-[2000px] opacity-100"
                   : "max-h-0 opacity-0"
               }`}
             >
               <div className="border-t border-slate-100">
-                <div className="grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50/60 p-4 md:p-5 lg:grid-cols-4">
+                <div className="summary-stats-grid grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50/60 p-4 md:p-5 lg:grid-cols-4">
                   <div className="rounded-xl border border-blue-100 bg-blue-50 p-3">
                     <div className="text-[11px] font-bold text-blue-700">
                       إجمالي التكليفات
@@ -3686,7 +3748,7 @@ const RosterManagement = () => {
                   </div>
                 </div>
 
-                <div className="border-b border-slate-100 px-4 py-4 md:px-5">
+                <div className="no-print border-b border-slate-100 px-4 py-4 md:px-5">
                   <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                     <div>
                       <h4 className="text-sm font-black text-slate-700">
@@ -3726,8 +3788,8 @@ const RosterManagement = () => {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[980px] text-right text-sm">
+                <div className="summary-table-wrap overflow-x-auto">
+                  <table className="summary-print-table w-full min-w-[980px] text-right text-sm">
                     <thead className="bg-slate-50 text-slate-600">
                       <tr>
                         <th className="whitespace-nowrap p-3">الكود</th>
@@ -3773,7 +3835,7 @@ const RosterManagement = () => {
                             </td>
                             <td className="p-3 font-bold text-slate-800">
                               <div>{emp.name}</div>
-                              <div className="mt-2">
+                              <div className="mt-2 no-print">
                                 <button
                                   type="button"
                                   onClick={() => openPreviewModal(emp._id)}
