@@ -3286,9 +3286,11 @@ const RosterManagement = () => {
                     <button
                       type="button"
                       onClick={handlePrint}
-                      className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-indigo-700"
+                      title="طباعة الجدول من الطابعة"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-indigo-700"
                     >
-                      طباعة PDF
+                      <Printer size={14} />
+                      طباعة الجدول
                     </button>
 
                     {renderRosterActionButtons(true)}
@@ -3912,9 +3914,11 @@ const RosterManagement = () => {
             <button
               type="button"
               onClick={handlePrint}
-              className="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-indigo-700"
+              title="طباعة الجدول من الطابعة"
+              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-indigo-700"
             >
-              طباعة PDF
+              <Printer size={16} />
+              طباعة الجدول
             </button>
 
             {renderRosterActionButtons()}
