@@ -241,11 +241,45 @@ const LeaveHistory = () => {
     });
   };
 
+  const displayBalanceYear =
+    selectedYear !== "all" ? Number(selectedYear) : new Date().getFullYear();
+
+  const getEmployeeYearBalance = (emp, year = displayBalanceYear) => {
+    if (!emp) return null;
+    const targetYear = Number(year) || new Date().getFullYear();
+    const baseYear = Number(emp.balanceBaseYear) || 2026;
+    const yearKey = String(targetYear);
+    const stored = emp.balancesByYear?.[yearKey];
+    if (stored && typeof stored === "object") {
+      return stored;
+    }
+    if (targetYear <= baseYear) {
+      return emp.leaveBalances || null;
+    }
+    const quota =
+      emp.role === "admin"
+        ? 0
+        : Number.isFinite(Number(emp.annualLeaveQuota))
+          ? Number(emp.annualLeaveQuota)
+          : 21;
+    return {
+      annualLeaveQuota: quota,
+      annual: quota,
+      casual: emp.role === "admin" ? 0 : 7,
+      compensation: 0,
+    };
+  };
+
   const getRemainingBalance = (req) => {
     if (req.yearBalance && req.yearBalance[req.leaveType] !== undefined) {
       return req.yearBalance[req.leaveType];
     }
-    return req.employeeId?.leaveBalances?.[req.leaveType] ?? "---";
+    const year =
+      req.balanceYear ||
+      (req.startDate
+        ? new Date(req.startDate).getFullYear()
+        : displayBalanceYear);
+    return getEmployeeYearBalance(req.employeeId, year)?.[req.leaveType] ?? "---";
   };
 
   const exportToCSV = () => {
@@ -454,12 +488,13 @@ const LeaveHistory = () => {
               const emp = group.employee;
               const reqs = group.requests;
               const approvedReqs = reqs.filter(r => r.status === "approved");
+              const printBalances = getEmployeeYearBalance(emp, displayBalanceYear);
               
               return (
                 <div key="print" className="p-8 mx-auto max-w-4xl">
                   <div className="text-center mb-8 border-b-2 border-gray-800 pb-6">
                     <h1 className="text-3xl font-black mb-2">تقرير أرصدة وإجازات الموظف</h1>
-                    <p className="text-lg text-gray-600">تاريخ الطباعة: {new Date().toLocaleDateString('ar-EG')}</p>
+                    <p className="text-lg text-gray-600">تاريخ الطباعة: {new Date().toLocaleDateString('ar-EG')} — عام {displayBalanceYear}</p>
                   </div>
 
                   <div className="grid grid-cols-2 gap-4 mb-8 text-xl font-bold bg-gray-50 p-6 rounded-2xl border border-gray-200">
@@ -467,21 +502,21 @@ const LeaveHistory = () => {
                     <div>كود الموظف: <span className="text-indigo-700">{emp.employeeCode || "---"}</span></div>
                   </div>
 
-                  {emp.leaveBalances && (
+                  {printBalances && (
                     <div className="mb-10">
-                      <h2 className="text-2xl font-black mb-4 border-b-2 border-gray-200 pb-2">الأرصدة المتبقية</h2>
+                      <h2 className="text-2xl font-black mb-4 border-b-2 border-gray-200 pb-2">الأرصدة المتبقية — عام {displayBalanceYear}</h2>
                       <div className="grid grid-cols-3 gap-6 text-center text-xl">
                         <div className="border-2 border-blue-200 bg-blue-50 rounded-2xl p-6">
                           <div className="text-blue-800 font-bold mb-2">اعتيادي</div>
-                          <div className="font-black text-3xl text-blue-900">{emp.leaveBalances.annual ?? "---"}</div>
+                          <div className="font-black text-3xl text-blue-900">{printBalances.annual ?? "---"}</div>
                         </div>
                         <div className="border-2 border-amber-200 bg-amber-50 rounded-2xl p-6">
                           <div className="text-amber-800 font-bold mb-2">عارضة</div>
-                          <div className="font-black text-3xl text-amber-900">{emp.leaveBalances.casual ?? "---"}</div>
+                          <div className="font-black text-3xl text-amber-900">{printBalances.casual ?? "---"}</div>
                         </div>
                         <div className="border-2 border-emerald-200 bg-emerald-50 rounded-2xl p-6">
                           <div className="text-emerald-800 font-bold mb-2">بدل أعياد</div>
-                          <div className="font-black text-3xl text-emerald-900">{emp.leaveBalances.compensation ?? "---"}</div>
+                          <div className="font-black text-3xl text-emerald-900">{printBalances.compensation ?? "---"}</div>
                         </div>
                       </div>
                     </div>
@@ -649,23 +684,27 @@ const LeaveHistory = () => {
                               {emp.employeeCode || "---"}
                             </strong>
                           </span>
-                          {emp.leaveBalances && (
-                            <>
-                              <div className="h-4 w-[1px] bg-gray-300 hidden sm:block"></div>
-                              <span className="inline-flex items-center gap-1.5 font-bold">
-                                الأرصدة المتبقية:
-                                <span className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700 border border-blue-100">
-                                  اعتيادي: {emp.leaveBalances.annual ?? "---"}
+                          {(() => {
+                            const displayBalances = getEmployeeYearBalance(emp, displayBalanceYear);
+                            if (!displayBalances) return null;
+                            return (
+                              <>
+                                <div className="h-4 w-[1px] bg-gray-300 hidden sm:block"></div>
+                                <span className="inline-flex flex-wrap items-center gap-1.5 font-bold">
+                                  الأرصدة المتبقية ({displayBalanceYear}):
+                                  <span className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700 border border-blue-100">
+                                    اعتيادي: {displayBalances.annual ?? "---"}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-700 border border-amber-100">
+                                    عارضة: {displayBalances.casual ?? "---"}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 border border-emerald-100">
+                                    بدل أعياد: {displayBalances.compensation ?? "---"}
+                                  </span>
                                 </span>
-                                <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-700 border border-amber-100">
-                                  عارضة: {emp.leaveBalances.casual ?? "---"}
-                                </span>
-                                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 border border-emerald-100">
-                                  بدل أعياد: {emp.leaveBalances.compensation ?? "---"}
-                                </span>
-                              </span>
-                            </>
-                          )}
+                              </>
+                            );
+                          })()}
                         </div>
                       </div>
                     </div>

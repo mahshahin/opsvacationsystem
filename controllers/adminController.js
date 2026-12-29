@@ -338,7 +338,7 @@ exports.getPendingRequests = async (req, res) => {
     const requests = await LeaveRequest.find({ status: "pending" })
       .populate(
         "employeeId",
-        "name employeeCode jobGrade leaveBalances annualLeaveQuota balancesByYear role",
+        "name employeeCode jobGrade leaveBalances annualLeaveQuota balancesByYear balanceBaseYear role",
       )
       .sort({ createdAt: 1 });
 
@@ -927,7 +927,7 @@ exports.getLeaveArchive = async (req, res) => {
     const requests = await LeaveRequest.find()
       .populate(
         "employeeId",
-        "name employeeCode jobGrade annualLeaveQuota leaveBalances balancesByYear role"
+        "name employeeCode jobGrade annualLeaveQuota leaveBalances balancesByYear balanceBaseYear role"
       )
       .sort({ createdAt: -1 });
 
