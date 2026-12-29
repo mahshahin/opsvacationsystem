@@ -74,10 +74,28 @@ const AdminDashboard = () => {
     leaveType: "annual",
     startDate: "",
     endDate: "",
-    duration: 1,
     reason: "",
     loading: false,
   });
+
+  const calculateLeaveDays = (startDate, endDate) => {
+    if (!startDate || !endDate) return 0;
+    const [sy, sm, sd] = String(startDate).split("T")[0].split("-").map(Number);
+    const [ey, em, ed] = String(endDate).split("T")[0].split("-").map(Number);
+    if (!sy || !sm || !sd || !ey || !em || !ed) return 0;
+    const startUtc = Date.UTC(sy, sm - 1, sd);
+    const endUtc = Date.UTC(ey, em - 1, ed);
+    if (endUtc < startUtc) return 0;
+    return Math.floor((endUtc - startUtc) / (1000 * 60 * 60 * 24)) + 1;
+  };
+
+  const calculatedAddLeaveDays = calculateLeaveDays(
+    addLeaveModal.startDate,
+    addLeaveModal.endDate
+  );
+  const isAddLeaveDateRangeInvalid =
+    Boolean(addLeaveModal.startDate && addLeaveModal.endDate) &&
+    calculatedAddLeaveDays === 0;
   const [employeeDropdownOpen, setEmployeeDropdownOpen] = useState(false);
   const [employeeSearch, setEmployeeSearch] = useState("");
 
@@ -433,19 +451,34 @@ const AdminDashboard = () => {
 
   const handleAddLeaveSubmit = async (e) => {
     e.preventDefault();
+    if (!addLeaveModal.startDate || !addLeaveModal.endDate) {
+      toast.error("يرجى اختيار تاريخ البداية والنهاية");
+      return;
+    }
+    if (calculatedAddLeaveDays <= 0) {
+      toast.error("تاريخ نهاية الإجازة لا يمكن أن يكون قبل تاريخ البداية");
+      return;
+    }
     setAddLeaveModal((prev) => ({ ...prev, loading: true }));
     try {
       const response = await fetch(`${API_URL}/api/admin/add-leave-on-behalf`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(addLeaveModal),
+        body: JSON.stringify({
+          employeeId: addLeaveModal.employeeId,
+          leaveType: addLeaveModal.leaveType,
+          startDate: addLeaveModal.startDate,
+          endDate: addLeaveModal.endDate,
+          duration: calculatedAddLeaveDays,
+          reason: addLeaveModal.reason,
+        }),
       });
       const data = await response.json();
       if (!response.ok) {
         toast.error(data.message || "فشل تسجيل الإجازة");
       } else {
         toast.success("تم تسجيل الإجازة بنجاح!");
-        setAddLeaveModal({ isOpen: false, employeeId: "", leaveType: "annual", startDate: "", endDate: "", duration: 1, reason: "", loading: false });
+        setAddLeaveModal({ isOpen: false, employeeId: "", leaveType: "annual", startDate: "", endDate: "", reason: "", loading: false });
         fetchPendingRequests();
       }
     } catch (err) {
@@ -1211,15 +1244,46 @@ const AdminDashboard = () => {
                     </div>
                   </div>
                   <div>
-                    <label className="mb-2 block text-sm font-bold text-gray-700">مدة الإجازة (أيام)</label>
-                    <input
-                      type="number"
-                      required
-                      min="1"
-                      value={addLeaveModal.duration}
-                      onChange={(e) => setAddLeaveModal({ ...addLeaveModal, duration: Number(e.target.value) })}
-                      className="w-full rounded-xl border border-gray-200 py-3 px-4 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
-                    />
+                    <label className="mb-2 block text-sm font-bold text-gray-700">مدة الإجازة (تلقائي)</label>
+                    <div
+                      className={`flex h-[156px] flex-col items-center justify-center rounded-xl border-2 px-3 text-center transition ${
+                        isAddLeaveDateRangeInvalid
+                          ? "border-red-300 bg-red-50 text-red-700"
+                          : calculatedAddLeaveDays > 0
+                          ? "border-teal-300 bg-teal-50 text-teal-800"
+                          : "border-dashed border-gray-200 bg-gray-50 text-gray-400"
+                      }`}
+                    >
+                      {isAddLeaveDateRangeInvalid ? (
+                        <>
+                          <span className="text-2xl font-black">!</span>
+                          <span className="mt-1 text-xs font-bold leading-5">
+                            تاريخ النهاية قبل البداية
+                          </span>
+                        </>
+                      ) : calculatedAddLeaveDays > 0 ? (
+                        <>
+                          <span className="text-4xl font-black leading-none">
+                            {calculatedAddLeaveDays}
+                          </span>
+                          <span className="mt-1.5 text-sm font-bold">
+                            {calculatedAddLeaveDays >= 3 && calculatedAddLeaveDays <= 10
+                              ? "أيام"
+                              : "يوم"}
+                          </span>
+                          <span className="mt-1 text-[11px] font-medium text-teal-600">
+                            محسوبة تلقائياً
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-2xl font-black">—</span>
+                          <span className="mt-1 text-xs font-medium leading-5">
+                            اختر تاريخ البداية والنهاية
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -1234,6 +1298,7 @@ const AdminDashboard = () => {
                         ref={field.ref}
                         type="date"
                         required
+                        min={field.key === "endDate" && addLeaveModal.startDate ? addLeaveModal.startDate : undefined}
                         value={field.val}
                         onChange={(e) => setAddLeaveModal({ ...addLeaveModal, [field.key]: e.target.value })}
                         style={{
@@ -1320,7 +1385,7 @@ const AdminDashboard = () => {
                   </button>
                   <button
                     type="submit"
-                    disabled={addLeaveModal.loading}
+                    disabled={addLeaveModal.loading || isAddLeaveDateRangeInvalid}
                     className="flex-1 rounded-xl bg-teal-600 py-3 text-sm font-bold text-white transition hover:bg-teal-700 disabled:opacity-60"
                   >
                     {addLeaveModal.loading ? "جاري التسجيل..." : "تسجيل الإجازة"}

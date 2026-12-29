@@ -1217,11 +1217,27 @@ exports.updateMonthlyLeaveLimit = async (req, res) => {
 ========================= */
 exports.addLeaveOnBehalf = async (req, res) => {
   try {
-    const { employeeId, leaveType, startDate, endDate, duration, reason } = req.body;
+    const { employeeId, leaveType, startDate, endDate, reason } = req.body;
 
-    if (!employeeId || !leaveType || !startDate || !endDate || !duration) {
+    if (!employeeId || !leaveType || !startDate || !endDate) {
       return res.status(400).json({ message: "جميع الحقول مطلوبة باستثناء السبب" });
     }
+
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      return res.status(400).json({ message: "صيغة التاريخ غير صحيحة" });
+    }
+
+    const startUtc = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate());
+    const endUtc = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate());
+    if (endUtc < startUtc) {
+      return res.status(400).json({
+        message: "تاريخ نهاية الإجازة لا يمكن أن يكون قبل تاريخ البداية!",
+      });
+    }
+
+    const duration = Math.floor((endUtc - startUtc) / (1000 * 60 * 60 * 24)) + 1;
 
     const user = await User.findById(employeeId);
     if (!user) {
