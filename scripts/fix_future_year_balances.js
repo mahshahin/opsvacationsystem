@@ -46,6 +46,9 @@ async function main() {
   // Group future-year days per employee & leaveType & year
   const adjustments = new Map(); // userId -> { [year]: { annual, casual, compensation } }
 
+  // Track which approved future-year compensation leaves should be converted to annual
+  const leavesToConvert = new Map(); // userId -> LeaveRequest[]
+
   for (const leave of futureLeaves) {
     const breakdown = getDaysByYear(leave.startDate, leave.endDate);
     for (const [yearKey, days] of Object.entries(breakdown)) {
@@ -60,6 +63,11 @@ async function main() {
       }
       byYear[yearKey][leave.leaveType] =
         (byYear[yearKey][leave.leaveType] || 0) + days;
+
+      if (leave.leaveType === "compensation") {
+        if (!leavesToConvert.has(uid)) leavesToConvert.set(uid, []);
+        leavesToConvert.get(uid).push(leave);
+      }
     }
   }
 
@@ -109,18 +117,39 @@ async function main() {
 
     console.log(`  2026 AFTER:  ${JSON.stringify(bal2026)}`);
 
+    const convertedLeavesForUser = [];
     for (const [yearKey, counts] of yearsToMigrate) {
       const balFuture = ensureYearBalance(user, Number(yearKey));
       balFuture.annual = (Number(balFuture.annual) || 0) - counts.annual;
       balFuture.casual = (Number(balFuture.casual) || 0) - counts.casual;
-      balFuture.compensation =
-        (Number(balFuture.compensation) || 0) - counts.compensation;
+
+      if (counts.compensation > 0 && (Number(balFuture.compensation) || 0) < counts.compensation) {
+        const deficit = counts.compensation - (Number(balFuture.compensation) || 0);
+        balFuture.compensation = 0;
+        balFuture.annual -= deficit;
+        const userCompLeaves = (leavesToConvert.get(userId) || []).filter(
+          (l) => getDaysByYear(l.startDate, l.endDate)[yearKey] > 0
+        );
+        convertedLeavesForUser.push(...userCompLeaves);
+        console.log(
+          `  ${yearKey}: compensation balance was 0 => converted ${deficit} compensation day(s) to annual`
+        );
+      } else {
+        balFuture.compensation =
+          (Number(balFuture.compensation) || 0) - counts.compensation;
+      }
+
       console.log(
-        `  ${yearKey} NEW (deducted ${JSON.stringify(counts)}): ${JSON.stringify(balFuture)}`
+        `  ${yearKey} NEW (orig ${JSON.stringify(counts)}): ${JSON.stringify(balFuture)}`
       );
     }
 
     if (APPLY) {
+      for (const compLeave of convertedLeavesForUser) {
+        compLeave.leaveType = "annual";
+        await compLeave.save();
+        console.log(`  -> Converted LeaveRequest ${compLeave._id} to annual`);
+      }
       user.balanceBaseYear = BASE_YEAR;
       user.markModified("balancesByYear");
       syncLegacyBalances(user, new Date().getFullYear());
