@@ -7,6 +7,16 @@ const LeaveRequest = require("../models/LeaveRequest");
 const Admin = require("../models/Admin");
 const sendEmail = require("../utils/sendEmail");
 const sendPushNotification = require("../utils/sendPushNotification");
+const {
+  getDaysByYear,
+  getYearBalance,
+  ensureYearBalance,
+  syncLegacyBalances,
+  checkSufficientBalance,
+  applyBalanceDelta,
+  getBalanceDiffByYear,
+  formatUserForYear,
+} = require("../utils/leaveBalanceHelper");
 
 /* =========================
    Helpers
@@ -230,6 +240,13 @@ exports.addEmployee = async (req, res) => {
       annualBalance = annualQuota;
     }
 
+    const currentYearKey = String(new Date().getFullYear());
+    const initialBalances = {
+      annual: annualBalance,
+      casual: role === "admin" ? 0 : 7,
+      compensation: Number(compensationBalance) || 0,
+    };
+
     const newEmployee = new User({
       employeeCode,
       name,
@@ -238,10 +255,13 @@ exports.addEmployee = async (req, res) => {
       jobGrade: userJobGrade,
       workType: userWorkType,
       annualLeaveQuota: annualQuota,
-      leaveBalances: {
-        annual: annualBalance,
-        casual: role === "admin" ? 0 : 7,
-        compensation: Number(compensationBalance) || 0,
+      leaveBalances: initialBalances,
+      balanceBaseYear: Number(currentYearKey),
+      balancesByYear: {
+        [currentYearKey]: {
+          annualLeaveQuota: annualQuota,
+          ...initialBalances,
+        },
       },
     });
 
@@ -318,11 +338,30 @@ exports.getPendingRequests = async (req, res) => {
     const requests = await LeaveRequest.find({ status: "pending" })
       .populate(
         "employeeId",
-        "name employeeCode jobGrade leaveBalances annualLeaveQuota",
+        "name employeeCode jobGrade leaveBalances annualLeaveQuota balancesByYear role",
       )
       .sort({ createdAt: 1 });
 
-    res.status(200).json(requests);
+    const enriched = requests.map((reqDoc) => {
+      const obj = reqDoc.toObject();
+      const yearBreakdown = getDaysByYear(obj.startDate, obj.endDate);
+      const years = Object.keys(yearBreakdown).sort();
+      const primaryYear = years[0]
+        ? Number(years[0])
+        : new Date(obj.startDate).getFullYear();
+      obj.yearBreakdown = yearBreakdown;
+      obj.balanceYear = primaryYear;
+      if (obj.employeeId) {
+        obj.yearBalance = getYearBalance(obj.employeeId, primaryYear);
+        obj.yearBalances = {};
+        for (const y of years) {
+          obj.yearBalances[y] = getYearBalance(obj.employeeId, y);
+        }
+      }
+      return obj;
+    });
+
+    res.status(200).json(enriched);
   } catch (error) {
     res.status(500).json({
       message: "خطأ في جلب الطلبات",
@@ -368,11 +407,18 @@ exports.handleRequest = async (req, res) => {
     }
 
     if (action === "approve") {
-      if (user.leaveBalances[request.leaveType] < request.duration) {
-        return res.status(400).json({ message: "رصيد الموظف لا يكفي!" });
+      const daysByYear = getDaysByYear(request.startDate, request.endDate);
+      const balanceCheck = checkSufficientBalance(
+        user,
+        request.leaveType,
+        daysByYear,
+      );
+      if (!balanceCheck.ok) {
+        return res.status(400).json({
+          message: `رصيد الموظف لعام ${balanceCheck.year} لا يكفي! (المتاح: ${balanceCheck.available}، المطلوب: ${balanceCheck.required})`,
+        });
       }
-      user.leaveBalances[request.leaveType] -= request.duration;
-      user.markModified("leaveBalances");
+      applyBalanceDelta(user, request.leaveType, daysByYear);
       await user.save();
       request.status = "approved";
     } else {
@@ -456,8 +502,17 @@ exports.handleRequest = async (req, res) => {
 ========================= */
 exports.getEmployees = async (req, res) => {
   try {
+    const requestedYear = req.query.year
+      ? Number(req.query.year)
+      : new Date().getFullYear();
+    const targetYear =
+      Number.isInteger(requestedYear) && requestedYear >= 2000 && requestedYear <= 2100
+        ? requestedYear
+        : new Date().getFullYear();
+
     const employees = await User.find().sort({ employeeCode: 1 });
-    res.status(200).json(employees);
+    const formatted = employees.map((emp) => formatUserForYear(emp, targetYear));
+    res.status(200).json(formatted);
   } catch (error) {
     res.status(500).json({
       message: "خطأ في الجلب",
@@ -767,7 +822,13 @@ exports.deleteEmployee = async (req, res) => {
 exports.updateBalances = async (req, res) => {
   try {
     const { id } = req.params;
-    const { annual, annualLeaveQuota, casual, compensation } = req.body;
+    const { annual, annualLeaveQuota, casual, compensation, year } = req.body;
+    const requestedYear = year ? Number(year) : new Date().getFullYear();
+    const targetYear =
+      Number.isInteger(requestedYear) && requestedYear >= 2000 && requestedYear <= 2100
+        ? requestedYear
+        : new Date().getFullYear();
+    const yearKey = String(targetYear);
 
     const user = await User.findById(id);
 
@@ -815,23 +876,26 @@ exports.updateBalances = async (req, res) => {
       });
     }
 
-    user.annualLeaveQuota = parsedQuota;
-    user.leaveBalances.annual = parsedAnnual;
-    user.leaveBalances.casual = parsedCasual;
-    user.leaveBalances.compensation = parsedCompensation;
-    user.markModified("leaveBalances");
+    const yearEntry = ensureYearBalance(user, targetYear);
+    yearEntry.annualLeaveQuota = parsedQuota;
+    yearEntry.annual = parsedAnnual;
+    yearEntry.casual = parsedCasual;
+    yearEntry.compensation = parsedCompensation;
+    user.balancesByYear[yearKey] = yearEntry;
+    user.markModified("balancesByYear");
+    syncLegacyBalances(user, targetYear);
 
     await user.save();
 
     const newLog = new Log({
       action: "BALANCES_UPDATED",
-      details: `تعديل أرصدة (${user.name})`,
+      details: `تعديل أرصدة (${user.name}) لعام ${targetYear}`,
       ipAddress: req.ip,
     });
 
     await newLog.save();
 
-    res.status(200).json({ message: "تم التحديث بنجاح!" });
+    res.status(200).json({ message: `تم تحديث أرصدة عام ${targetYear} بنجاح!` });
   } catch (error) {
     res.status(500).json({
       message: "خطأ في التحديث",
@@ -863,11 +927,26 @@ exports.getLeaveArchive = async (req, res) => {
     const requests = await LeaveRequest.find()
       .populate(
         "employeeId",
-        "name employeeCode jobGrade annualLeaveQuota leaveBalances"
+        "name employeeCode jobGrade annualLeaveQuota leaveBalances balancesByYear role"
       )
       .sort({ createdAt: -1 });
 
-    res.status(200).json(requests);
+    const enriched = requests.map((reqDoc) => {
+      const obj = reqDoc.toObject();
+      const yearBreakdown = getDaysByYear(obj.startDate, obj.endDate);
+      const years = Object.keys(yearBreakdown).sort();
+      const primaryYear = years[0]
+        ? Number(years[0])
+        : new Date(obj.startDate).getFullYear();
+      obj.yearBreakdown = yearBreakdown;
+      obj.balanceYear = primaryYear;
+      if (obj.employeeId) {
+        obj.yearBalance = getYearBalance(obj.employeeId, primaryYear);
+      }
+      return obj;
+    });
+
+    res.status(200).json(enriched);
   } catch (error) {
     res.status(500).json({
       message: "خطأ في الأرشيف",
@@ -902,18 +981,12 @@ exports.deleteLeaveArchive = async (req, res) => {
     }
 
     if (leave.status === "approved") {
-      if (leave.leaveType === "annual") {
-        employee.leaveBalances.annual =
-          (employee.leaveBalances.annual || 0) + leave.duration;
-      } else if (leave.leaveType === "casual") {
-        employee.leaveBalances.casual =
-          (employee.leaveBalances.casual || 0) + leave.duration;
-      } else if (leave.leaveType === "compensation") {
-        employee.leaveBalances.compensation =
-          (employee.leaveBalances.compensation || 0) + leave.duration;
+      const daysByYear = getDaysByYear(leave.startDate, leave.endDate);
+      const refundDeltas = {};
+      for (const [y, d] of Object.entries(daysByYear)) {
+        refundDeltas[y] = -d;
       }
-
-      employee.markModified("leaveBalances");
+      applyBalanceDelta(employee, leave.leaveType, refundDeltas);
       await employee.save();
     }
 
@@ -975,20 +1048,29 @@ exports.editLeaveRequest = async (req, res) => {
 
     const diffTime = Math.abs(end - start);
     const newDuration = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-    const oldDuration = leave.duration;
 
     if (leave.status === "approved") {
-      const balanceDiff = newDuration - oldDuration;
-      if (balanceDiff > 0) {
-        // التحقق من الرصيد
-        if (employee.leaveBalances[leave.leaveType] < balanceDiff) {
-          return res.status(400).json({
-            message: `عذرًا، رصيد الموظف لا يكفي لتمديد الإجازة. (متبقي: ${employee.leaveBalances[leave.leaveType]})`,
-          });
-        }
+      const oldDaysByYear = getDaysByYear(leave.startDate, leave.endDate);
+      const newDaysByYear = getDaysByYear(start, end);
+      const diffByYear = getBalanceDiffByYear(oldDaysByYear, newDaysByYear);
+
+      const positiveDiffs = {};
+      for (const [y, d] of Object.entries(diffByYear)) {
+        if (d > 0) positiveDiffs[y] = d;
       }
-      
-      employee.leaveBalances[leave.leaveType] -= balanceDiff;
+
+      const balanceCheck = checkSufficientBalance(
+        employee,
+        leave.leaveType,
+        positiveDiffs,
+      );
+      if (!balanceCheck.ok) {
+        return res.status(400).json({
+          message: `عذرًا، رصيد الموظف لعام ${balanceCheck.year} لا يكفي لتعديل الإجازة. (متبقي: ${balanceCheck.available}، مطلوب إضافي: ${balanceCheck.required})`,
+        });
+      }
+
+      applyBalanceDelta(employee, leave.leaveType, diffByYear);
       await employee.save();
     }
 
@@ -1244,17 +1326,20 @@ exports.addLeaveOnBehalf = async (req, res) => {
       return res.status(404).json({ message: "الموظف غير موجود" });
     }
 
-    // التحقق من الرصيد
-    if (user.leaveBalances[leaveType] < duration) {
-      return res.status(400).json({ message: "رصيد الموظف لا يكفي لتسجيل هذه الإجازة!" });
+    const daysByYear = getDaysByYear(start, end);
+    const balanceCheck = checkSufficientBalance(user, leaveType, daysByYear);
+    if (!balanceCheck.ok) {
+      return res.status(400).json({
+        message: `رصيد الموظف لعام ${balanceCheck.year} لا يكفي لتسجيل هذه الإجازة! (المتاح: ${balanceCheck.available}، المطلوب: ${balanceCheck.required})`,
+      });
     }
 
     // إنشاء طلب الإجازة بحالة Approved
     const newRequest = new LeaveRequest({
       employeeId: user._id,
       leaveType,
-      startDate: new Date(startDate),
-      endDate: new Date(endDate),
+      startDate: start,
+      endDate: end,
       duration,
       reason,
       status: "approved",
@@ -1262,10 +1347,13 @@ exports.addLeaveOnBehalf = async (req, res) => {
 
     await newRequest.save();
 
-    // خصم الرصيد
-    user.leaveBalances[leaveType] -= duration;
-    user.markModified("leaveBalances");
+    // خصم الرصيد حسب السنة (مع تقسيم الإجازة العابرة للسنة تلقائياً)
+    applyBalanceDelta(user, leaveType, daysByYear);
     await user.save();
+
+    const yearsSummary = Object.entries(daysByYear)
+      .map(([y, d]) => `${d} يوم من عام ${y}`)
+      .join(" + ");
 
     // إرسال إيميل للموظف إذا كان عنده بريد إلكتروني
     if (user.email) {
@@ -1308,7 +1396,7 @@ exports.addLeaveOnBehalf = async (req, res) => {
     // تسجيل العملية في السجل
     const newLog = new Log({
       action: "ADMIN_ADDED_LEAVE",
-      details: `تم تسجيل إجازة ${translateLeaveType(leaveType)} للموظف ${user.name} لمدة ${duration} أيام من قِبل الإدارة.`,
+      details: `تم تسجيل إجازة ${translateLeaveType(leaveType)} للموظف ${user.name} لمدة ${duration} أيام (${yearsSummary}) من قِبل الإدارة.`,
       ipAddress: req.ip,
     });
     await newLog.save();

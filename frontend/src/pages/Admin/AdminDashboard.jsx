@@ -271,8 +271,34 @@ const AdminDashboard = () => {
     });
   };
 
+  const getEmployeeYearBalance = (emp, year) => {
+    if (!emp) return null;
+    const targetYear = Number(year) || new Date().getFullYear();
+    const baseYear = Number(emp.balanceBaseYear) || 2026;
+    const yearKey = String(targetYear);
+    const stored = emp.balancesByYear?.[yearKey];
+    if (stored && typeof stored === "object") return stored;
+    if (targetYear <= baseYear) return emp.leaveBalances || null;
+    const quota =
+      emp.role === "admin"
+        ? 0
+        : Number.isFinite(Number(emp.annualLeaveQuota))
+          ? Number(emp.annualLeaveQuota)
+          : 21;
+    return {
+      annualLeaveQuota: quota,
+      annual: quota,
+      casual: emp.role === "admin" ? 0 : 7,
+      compensation: 0,
+    };
+  };
+
   const getRemainingBalance = (req) => {
-    return req.employeeId?.leaveBalances?.[req.leaveType] || 0;
+    if (req.yearBalance && req.yearBalance[req.leaveType] !== undefined) {
+      return req.yearBalance[req.leaveType];
+    }
+    const year = req.balanceYear || (req.startDate ? new Date(req.startDate).getFullYear() : new Date().getFullYear());
+    return getEmployeeYearBalance(req.employeeId, year)?.[req.leaveType] ?? 0;
   };
 
   const hasInsufficientBalance = (req) => {
@@ -794,6 +820,11 @@ const AdminDashboard = () => {
                                   >
                                     {translateLeaveType(req.leaveType)}
                                   </span>
+                                  {req.balanceYear && req.balanceYear !== new Date().getFullYear() && (
+                                    <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-xs font-bold text-indigo-700">
+                                      رصيد {req.balanceYear}
+                                    </span>
+                                  )}
                                   {hasReason(req) && (
                                     <button
                                       type="button"
@@ -1364,7 +1395,7 @@ const AdminDashboard = () => {
                   ))}
                 </div>
 
-                <div className="mb-6">
+                <div className="mb-4">
                   <label className="mb-2 block text-sm font-bold text-gray-700">السبب (اختياري)</label>
                   <input
                     type="text"
@@ -1373,6 +1404,40 @@ const AdminDashboard = () => {
                     className="w-full rounded-xl border border-gray-200 py-3 px-4 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
                   />
                 </div>
+
+                {addLeaveModal.employeeId && addLeaveModal.startDate && (() => {
+                  const emp = employees.find((e) => e._id === addLeaveModal.employeeId);
+                  const startYear = Number(String(addLeaveModal.startDate).split("-")[0]);
+                  const endYear = addLeaveModal.endDate
+                    ? Number(String(addLeaveModal.endDate).split("-")[0])
+                    : startYear;
+                  if (!emp || !startYear) return null;
+                  const yearsToShow = endYear > startYear ? [startYear, endYear] : [startYear];
+                  return (
+                    <div className="mb-5 space-y-1.5 rounded-xl border border-teal-100 bg-teal-50/60 p-3 text-xs font-bold text-teal-900">
+                      {yearsToShow.map((y) => {
+                        const bal = getEmployeeYearBalance(emp, y);
+                        if (!bal) return null;
+                        return (
+                          <div key={y} className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-teal-700">الرصيد المتاح لعام {y}:</span>
+                            <span className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-md bg-blue-100 px-2 py-0.5 text-blue-800">
+                                اعتيادي: {bal.annual ?? 0}
+                              </span>
+                              <span className="rounded-md bg-amber-100 px-2 py-0.5 text-amber-800">
+                                عارضة: {bal.casual ?? 0}
+                              </span>
+                              <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-emerald-800">
+                                بدل أعياد: {bal.compensation ?? 0}
+                              </span>
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
 
                 <div className="flex gap-3">
                   <button

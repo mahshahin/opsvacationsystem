@@ -11,6 +11,13 @@ const BalanceManagement = () => {
   const [savingBalances, setSavingBalances] = useState(false);
 
   const currentYear = new Date().getFullYear();
+  const [selectedYear, setSelectedYear] = useState(currentYear);
+  const yearOptions = [
+    currentYear - 1,
+    currentYear,
+    currentYear + 1,
+    currentYear + 2,
+  ];
 
   // حالات النافذة المنبثقة
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -22,11 +29,11 @@ const BalanceManagement = () => {
     compensation: 0,
   });
 
-  const fetchEmployees = async () => {
+  const fetchEmployees = async (yearToFetch = selectedYear) => {
     try {
       setLoading(true);
 
-      const res = await fetch(`${API_URL}/api/admin/employees`);
+      const res = await fetch(`${API_URL}/api/admin/employees?year=${yearToFetch}`);
       const data = await res.json();
 
       if (res.ok) {
@@ -48,8 +55,8 @@ const BalanceManagement = () => {
   };
 
   useEffect(() => {
-    fetchEmployees();
-  }, []);
+    fetchEmployees(selectedYear);
+  }, [selectedYear]);
 
   const sortedEmployees = useMemo(() => {
     return [...employees].sort(
@@ -115,6 +122,7 @@ const BalanceManagement = () => {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            year: selectedYear,
             annual: Number(balances.annual),
             annualLeaveQuota: Number(balances.annualLeaveQuota),
             casual: Number(balances.casual),
@@ -128,7 +136,7 @@ const BalanceManagement = () => {
       if (res.ok) {
         toast.success(data.message || "تم تحديث الأرصدة بنجاح");
         closeModal();
-        fetchEmployees();
+        fetchEmployees(selectedYear);
       } else {
         toast.error(data.message || "حدث خطأ أثناء حفظ الأرصدة");
       }
@@ -156,13 +164,32 @@ const BalanceManagement = () => {
               إدارة الأرصدة
             </h2>
             <p className="mt-1 text-sm text-gray-500">
-              متابعة وتعديل أرصدة الإجازات لدورة عام {currentYear}
+              متابعة وتعديل أرصدة الإجازات لدورة عام {selectedYear}
             </p>
           </div>
 
-          <div className="inline-flex w-fit items-center gap-2 rounded-xl bg-green-50 px-4 py-2 text-sm md:text-base font-bold text-green-700">
-            <Wallet size={20} />
-            أرصدة المنظومة
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2">
+              <label className="text-xs font-bold text-gray-600 whitespace-nowrap">
+                السنة:
+              </label>
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                className="bg-transparent text-sm font-black text-gray-800 outline-none cursor-pointer"
+              >
+                {yearOptions.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="inline-flex w-fit items-center gap-2 rounded-xl bg-green-50 px-4 py-2 text-sm md:text-base font-bold text-green-700">
+              <Wallet size={20} />
+              أرصدة {selectedYear}
+            </div>
           </div>
         </header>
 
@@ -402,7 +429,7 @@ const BalanceManagement = () => {
               <div className="mb-6 flex items-center justify-between border-b pb-3">
                 <div>
                   <h3 className="text-lg md:text-xl font-bold text-gray-800">
-                    تعديل أرصدة: {selectedEmp?.name}
+                    تعديل أرصدة: {selectedEmp?.name} — عام {selectedYear}
                   </h3>
                   <p className="mt-1 text-xs text-gray-500 font-medium">
                     الرصيد الاعتيادي المتبقي يجب ألا يتجاوز الاستحقاق السنوي

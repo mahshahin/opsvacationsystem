@@ -4,6 +4,11 @@ const Log = require("../models/Log");
 const Admin = require("../models/Admin");
 const SystemSettings = require("../models/SystemSettings");
 const sendEmail = require("../utils/sendEmail");
+const {
+  getDaysByYear,
+  checkSufficientBalance,
+  formatUserForYear,
+} = require("../utils/leaveBalanceHelper");
 
 /* =========================
    Helpers
@@ -158,8 +163,12 @@ const validateLeaveRequest = async (user, leaveType, start, end, excludeRequestI
     }
   }
 
-  if (user.leaveBalances[leaveType] < duration) {
-    throw new Error(`رصيدك الحالي (${user.leaveBalances[leaveType]} أيام) لا يكفي لطلب ${duration} يوم!`);
+  const daysByYear = getDaysByYear(start, end);
+  const balanceCheck = checkSufficientBalance(user, leaveType, daysByYear);
+  if (!balanceCheck.ok) {
+    throw new Error(
+      `رصيدك لعام ${balanceCheck.year} (${balanceCheck.available} يوم) لا يكفي لطلب ${balanceCheck.required} يوم!`
+    );
   }
 
   return duration;
@@ -245,11 +254,19 @@ const sendAdminLeaveCancelNotification = async ({
 exports.getEmployeeProfile = async (req, res) => {
   try {
     const { code } = req.params;
+    const requestedYear = req.query.year
+      ? Number(req.query.year)
+      : new Date().getFullYear();
+    const targetYear =
+      Number.isInteger(requestedYear) && requestedYear >= 2000 && requestedYear <= 2100
+        ? requestedYear
+        : new Date().getFullYear();
+
     const user = await User.findOne({ employeeCode: code }).select("-password");
     if (!user) {
       return res.status(404).json({ message: "الموظف غير موجود!" });
     }
-    res.status(200).json(user);
+    res.status(200).json(formatUserForYear(user, targetYear));
   } catch (error) {
     res.status(500).json({
       message: "خطأ في جلب بيانات الموظف",
@@ -427,7 +444,7 @@ exports.updateRequest = async (req, res) => {
       return res.status(400).json({ message: "برجاء استكمال جميع البيانات الأساسية للطلب!" });
     }
 
-    const request = await LeaveRequest.findById(id).populate("employeeId", "name employeeCode role leaveBalances");
+    const request = await LeaveRequest.findById(id).populate("employeeId", "name employeeCode role leaveBalances annualLeaveQuota balancesByYear");
     if (!request) {
       return res.status(404).json({ message: "الطلب غير موجود!" });
     }

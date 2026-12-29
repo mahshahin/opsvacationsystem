@@ -46,11 +46,23 @@ const userSchema = new mongoose.Schema(
       default: 21,
     },
 
-    // الأرصدة الحالية المتبقية
+    // الأرصدة الحالية المتبقية (متوافقة مع السنة الحالية والأنظمة القديمة)
     leaveBalances: {
       annual: { type: Number, default: 21 },
       casual: { type: Number, default: 7 },
       compensation: { type: Number, default: 0 },
+    },
+
+    // السنة المرجعية لحقل leaveBalances القديم (للحفاظ على رصيد 2026 وعدم الخلط مع السنوات الجديدة)
+    balanceBaseYear: {
+      type: Number,
+      default: 2026,
+    },
+
+    // ✅ جديد: أرصدة الإجازات مفصولة حسب السنة (مثل "2026", "2027")
+    balancesByYear: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
     },
 	expoPushTokens: {
 	type: [String],

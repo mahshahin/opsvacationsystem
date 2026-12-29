@@ -242,6 +242,9 @@ const LeaveHistory = () => {
   };
 
   const getRemainingBalance = (req) => {
+    if (req.yearBalance && req.yearBalance[req.leaveType] !== undefined) {
+      return req.yearBalance[req.leaveType];
+    }
     return req.employeeId?.leaveBalances?.[req.leaveType] ?? "---";
   };
 

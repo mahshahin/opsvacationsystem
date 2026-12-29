@@ -3,6 +3,7 @@ const bcrypt = require("bcryptjs");
 const User = require("../models/User");
 const Admin = require("../models/Admin");
 const Log = require("../models/Log");
+const { getYearBalance } = require("../utils/leaveBalanceHelper");
 
 // Helper: التحقق من قوة كلمة المرور
 const isStrongPassword = (password) => {
@@ -118,6 +119,9 @@ exports.login = async (req, res) => {
       return res.status(400).json({ message: "بيانات الدخول غير صحيحة!" });
     }
 
+    const currentYear = new Date().getFullYear();
+    const currentYearBal = getYearBalance(regularUser, currentYear);
+
     res.status(200).json({
       message: "تم تسجيل الدخول بنجاح!",
       user: {
@@ -125,7 +129,13 @@ exports.login = async (req, res) => {
         employeeCode: regularUser.employeeCode,
         name: regularUser.name,
         role: regularUser.role,
-        leaveBalances: regularUser.leaveBalances,
+        annualLeaveQuota: currentYearBal.annualLeaveQuota,
+        leaveBalances: {
+          annual: currentYearBal.annual,
+          casual: currentYearBal.casual,
+          compensation: currentYearBal.compensation,
+        },
+        balancesByYear: regularUser.balancesByYear || {},
         email: regularUser.email || "",
         jobGrade: regularUser.jobGrade,
         workType: regularUser.workType,
