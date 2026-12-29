@@ -47,4 +47,8 @@ router.put(
 router.get("/roster-config", adminController.getRosterConfig);
 router.put("/roster-config", adminController.updateRosterConfig);
 
+// إشعار الشاشة الرئيسية للموظفين
+router.get("/announcement", adminController.getEmployeeAnnouncement);
+router.put("/announcement", adminController.updateEmployeeAnnouncement);
+
 module.exports = router;

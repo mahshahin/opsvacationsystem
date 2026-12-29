@@ -1295,6 +1295,104 @@ exports.updateMonthlyLeaveLimit = async (req, res) => {
 };
 
 /* =========================
+   إشعار الشاشة الرئيسية للموظفين
+========================= */
+const DEFAULT_ANNOUNCEMENT = {
+  enabled: false,
+  title: "",
+  message: "",
+  type: "info",
+  updatedAt: null,
+};
+
+const VALID_ANNOUNCEMENT_TYPES = ["info", "warning", "urgent", "success"];
+
+exports.getEmployeeAnnouncement = async (req, res) => {
+  try {
+    const setting = await SystemSettings.findOne({
+      key: "employeeAnnouncement",
+    });
+
+    const announcement =
+      setting && setting.value && typeof setting.value === "object"
+        ? {
+            enabled: Boolean(setting.value.enabled),
+            title: String(setting.value.title || ""),
+            message: String(setting.value.message || ""),
+            type: VALID_ANNOUNCEMENT_TYPES.includes(setting.value.type)
+              ? setting.value.type
+              : "info",
+            updatedAt: setting.value.updatedAt || setting.updatedAt || null,
+          }
+        : { ...DEFAULT_ANNOUNCEMENT };
+
+    return res.status(200).json({
+      success: true,
+      announcement,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "حدث خطأ أثناء جلب الإشعار",
+      error: error.message,
+    });
+  }
+};
+
+exports.updateEmployeeAnnouncement = async (req, res) => {
+  try {
+    const { enabled, title = "", message = "", type = "info" } = req.body;
+    const cleanTitle = String(title || "").trim().slice(0, 120);
+    const cleanMessage = String(message || "").trim().slice(0, 1000);
+    const cleanType = VALID_ANNOUNCEMENT_TYPES.includes(type) ? type : "info";
+    const isEnabled = Boolean(enabled);
+
+    if (isEnabled && !cleanMessage) {
+      return res.status(400).json({
+        success: false,
+        message: "برجاء كتابة نص الإشعار قبل تفعيله",
+      });
+    }
+
+    const payload = {
+      enabled: isEnabled && Boolean(cleanMessage),
+      title: cleanTitle,
+      message: cleanMessage,
+      type: cleanType,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await SystemSettings.findOneAndUpdate(
+      { key: "employeeAnnouncement" },
+      { value: payload },
+      { upsert: true, new: true },
+    );
+
+    await new Log({
+      action: "ANNOUNCEMENT_UPDATED",
+      details: payload.enabled
+        ? `تم نشر إشعار على الشاشة الرئيسية للموظفين${cleanTitle ? `: ${cleanTitle}` : ""}`
+        : "تم إخفاء إشعار الشاشة الرئيسية للموظفين",
+      ipAddress: req.ip,
+    }).save();
+
+    return res.status(200).json({
+      success: true,
+      message: payload.enabled
+        ? "تم نشر الإشعار على الشاشة الرئيسية للموظفين بنجاح"
+        : "تم حفظ وإخفاء الإشعار بنجاح",
+      announcement: payload,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "حدث خطأ أثناء حفظ الإشعار",
+      error: error.message,
+    });
+  }
+};
+
+/* =========================
    تسجيل إجازة نيابة عن موظف
 ========================= */
 exports.addLeaveOnBehalf = async (req, res) => {

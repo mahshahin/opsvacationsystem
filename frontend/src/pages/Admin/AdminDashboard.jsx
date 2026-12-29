@@ -16,6 +16,8 @@ import {
   ChevronDown,
   ChevronUp,
   Edit2,
+  Megaphone,
+  EyeOff,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import AdminLayout from "../components/AdminLayout";
@@ -104,6 +106,48 @@ const AdminDashboard = () => {
 
   const [expandedGroups, setExpandedGroups] = useState({});
 
+  const [announcementOpen, setAnnouncementOpen] = useState(false);
+  const [announcementLoading, setAnnouncementLoading] = useState(false);
+  const [savingAnnouncement, setSavingAnnouncement] = useState(false);
+  const [announcement, setAnnouncement] = useState({
+    enabled: false,
+    title: "",
+    message: "",
+    type: "info",
+    updatedAt: null,
+  });
+
+  const ANNOUNCEMENT_TYPES = [
+    {
+      value: "info",
+      label: "معلومة",
+      activeClass: "border-blue-500 bg-blue-50 text-blue-800",
+      bannerClass: "border-blue-200 bg-blue-50 text-blue-900",
+      iconClass: "bg-blue-100 text-blue-600",
+    },
+    {
+      value: "warning",
+      label: "تنبيه",
+      activeClass: "border-amber-500 bg-amber-50 text-amber-800",
+      bannerClass: "border-amber-200 bg-amber-50 text-amber-900",
+      iconClass: "bg-amber-100 text-amber-600",
+    },
+    {
+      value: "urgent",
+      label: "عاجل",
+      activeClass: "border-red-500 bg-red-50 text-red-800",
+      bannerClass: "border-red-200 bg-red-50 text-red-900",
+      iconClass: "bg-red-100 text-red-600",
+    },
+    {
+      value: "success",
+      label: "تحديث",
+      activeClass: "border-emerald-500 bg-emerald-50 text-emerald-800",
+      bannerClass: "border-emerald-200 bg-emerald-50 text-emerald-900",
+      iconClass: "bg-emerald-100 text-emerald-600",
+    },
+  ];
+
   const toggleGroup = (empId) => {
     setExpandedGroups((prev) => ({
       ...prev,
@@ -171,9 +215,83 @@ const AdminDashboard = () => {
     }
   };
 
+  const fetchAnnouncement = async () => {
+    try {
+      setAnnouncementLoading(true);
+      const response = await fetch(`${API_URL}/api/admin/announcement`);
+      const data = await response.json();
+      if (response.ok && data.announcement) {
+        const nextAnnouncement = {
+          enabled: Boolean(data.announcement.enabled),
+          title: data.announcement.title || "",
+          message: data.announcement.message || "",
+          type: data.announcement.type || "info",
+          updatedAt: data.announcement.updatedAt || null,
+        };
+        setAnnouncement(nextAnnouncement);
+        setAnnouncementOpen(
+          Boolean(nextAnnouncement.enabled && nextAnnouncement.message.trim())
+        );
+      }
+    } catch (err) {
+      console.error("Error fetching announcement:", err);
+    } finally {
+      setAnnouncementLoading(false);
+    }
+  };
+
+  const handleSaveAnnouncement = async (override = null) => {
+    const payload = override || announcement;
+    if (payload.enabled && !String(payload.message || "").trim()) {
+      toast.error("برجاء كتابة نص الإشعار قبل تفعيله");
+      return;
+    }
+
+    try {
+      setSavingAnnouncement(true);
+      const response = await fetch(`${API_URL}/api/admin/announcement`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: Boolean(payload.enabled),
+          title: String(payload.title || "").trim(),
+          message: String(payload.message || "").trim(),
+          type: payload.type || "info",
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        toast.error(data.message || "فشل حفظ الإشعار");
+        return;
+      }
+      if (data.announcement) {
+        setAnnouncement(data.announcement);
+      }
+      toast.success(data.message || "تم حفظ الإشعار بنجاح");
+    } catch (err) {
+      toast.error("حدث خطأ أثناء حفظ الإشعار");
+    } finally {
+      setSavingAnnouncement(false);
+    }
+  };
+
+  const handleClearAnnouncement = () => {
+    const cleared = {
+      enabled: false,
+      title: "",
+      message: "",
+      type: "info",
+      updatedAt: null,
+    };
+    setAnnouncement(cleared);
+    setAnnouncementOpen(false);
+    handleSaveAnnouncement(cleared);
+  };
+
   useEffect(() => {
     fetchPendingRequests();
     fetchMonthlyLeaveLimit();
+    fetchAnnouncement();
     fetchEmployees();
 
     const interval = setInterval(() => {
@@ -620,6 +738,184 @@ const AdminDashboard = () => {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* بطاقة إشعار الشاشة الرئيسية للموظفين */}
+        <div className="mb-6 overflow-hidden rounded-2xl border border-amber-100 bg-white shadow-sm print:hidden">
+          <button
+            type="button"
+            onClick={() => setAnnouncementOpen((prev) => !prev)}
+            className="flex w-full flex-wrap items-center justify-between gap-3 p-4 text-right transition hover:bg-amber-50/40 md:p-5"
+          >
+            <div className="flex items-center gap-3">
+              <div className="rounded-2xl bg-amber-100 p-3 text-amber-600">
+                <Megaphone size={20} />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-gray-800 md:text-lg">
+                  إشعار الشاشة الرئيسية للموظفين
+                </h3>
+                <p className="mt-0.5 text-xs text-gray-500 md:text-sm">
+                  اكتب رسالة أو تنبيه يظهر لكل الموظفين بمجرد فتح شاشة لوحة التحكم (ويب وموبايل)
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span
+                className={`rounded-full px-3 py-1 text-xs font-bold ${
+                  announcement.enabled && announcement.message
+                    ? "bg-emerald-100 text-emerald-700"
+                    : "bg-gray-100 text-gray-500"
+                }`}
+              >
+                {announcementLoading
+                  ? "جاري التحميل..."
+                  : announcement.enabled && announcement.message
+                    ? "نشط ويظهر للموظفين"
+                    : "مخفي"}
+              </span>
+              {announcementOpen ? (
+                <ChevronUp size={20} className="text-gray-400" />
+              ) : (
+                <ChevronDown size={20} className="text-gray-400" />
+              )}
+            </div>
+          </button>
+
+          {announcementOpen && (
+            <div className="border-t border-gray-100 p-4 md:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-gray-600">نوع الإشعار:</span>
+                  {ANNOUNCEMENT_TYPES.map((item) => (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() =>
+                        setAnnouncement((prev) => ({ ...prev, type: item.value }))
+                      }
+                      className={`rounded-xl border-2 px-3 py-1.5 text-xs font-bold transition ${
+                        announcement.type === item.value
+                          ? item.activeClass
+                          : "border-gray-200 bg-white text-gray-500 hover:border-gray-300"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-bold text-gray-700">
+                  <input
+                    type="checkbox"
+                    checked={announcement.enabled}
+                    onChange={(e) =>
+                      setAnnouncement((prev) => ({
+                        ...prev,
+                        enabled: e.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 accent-amber-600"
+                  />
+                  إظهار للموظفين على الشاشة الرئيسية
+                </label>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-1">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-gray-700">
+                    عنوان الإشعار (اختياري)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={announcement.title}
+                    onChange={(e) =>
+                      setAnnouncement((prev) => ({ ...prev, title: e.target.value }))
+                    }
+                    placeholder="مثال: تنبيه مهم بخصوص إجازات يناير"
+                    className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-bold text-gray-800 outline-none transition focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-gray-700">
+                    نص الإشعار
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={1000}
+                    value={announcement.message}
+                    onChange={(e) =>
+                      setAnnouncement((prev) => ({
+                        ...prev,
+                        message: e.target.value,
+                      }))
+                    }
+                    placeholder="اكتب هنا الرسالة التي ستظهر للموظفين..."
+                    className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm font-medium text-gray-800 outline-none transition focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
+                  />
+                </div>
+              </div>
+
+              {announcement.message.trim() && (() => {
+                const activeTheme =
+                  ANNOUNCEMENT_TYPES.find((t) => t.value === announcement.type) ||
+                  ANNOUNCEMENT_TYPES[0];
+                return (
+                  <div className="mt-4">
+                    <div className="mb-1.5 text-[11px] font-bold text-gray-500">
+                      معاينة كما سيظهر للموظف:
+                    </div>
+                    <div
+                      className={`flex items-start gap-3 rounded-2xl border p-4 ${activeTheme.bannerClass}`}
+                    >
+                      <div className={`shrink-0 rounded-xl p-2 ${activeTheme.iconClass}`}>
+                        <Megaphone size={18} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        {announcement.title.trim() && (
+                          <div className="text-sm font-black">
+                            {announcement.title.trim()}
+                          </div>
+                        )}
+                        <p className="mt-0.5 whitespace-pre-line text-sm leading-6">
+                          {announcement.message.trim()}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+                {(announcement.enabled ||
+                  announcement.message.trim() ||
+                  announcement.title.trim()) && (
+                  <button
+                    type="button"
+                    onClick={handleClearAnnouncement}
+                    disabled={savingAnnouncement}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gray-100 px-4 py-2.5 text-sm font-bold text-gray-700 transition hover:bg-gray-200 disabled:opacity-60"
+                  >
+                    <EyeOff size={16} />
+                    مسح وإخفاء
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleSaveAnnouncement()}
+                  disabled={savingAnnouncement || announcementLoading}
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Save size={16} />
+                  {savingAnnouncement ? "جاري الحفظ..." : "حفظ الإشعار"}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4 print:hidden">

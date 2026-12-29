@@ -29,4 +29,7 @@ router.put("/update-request/:id", employeeController.updateRequest);
 // إلغاء طلب إجازة معلق
 router.delete("/cancel-request/:id", employeeController.cancelRequest);
 
+// جلب إشعار الشاشة الرئيسية للموظفين
+router.get("/announcement", employeeController.getEmployeeAnnouncement);
+
 module.exports = router;

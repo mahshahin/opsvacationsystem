@@ -612,6 +612,44 @@ exports.savePushToken = async (req, res) => {
   }
 };
 
+// جلب إشعار الشاشة الرئيسية النشط للموظفين
+exports.getEmployeeAnnouncement = async (req, res) => {
+  try {
+    const setting = await SystemSettings.findOne({
+      key: "employeeAnnouncement",
+    });
+
+    const val = setting && setting.value && typeof setting.value === "object"
+      ? setting.value
+      : null;
+
+    if (!val || !val.enabled || !String(val.message || "").trim()) {
+      return res.status(200).json({
+        success: true,
+        announcement: null,
+      });
+    }
+
+    const validTypes = ["info", "warning", "urgent", "success"];
+    return res.status(200).json({
+      success: true,
+      announcement: {
+        enabled: true,
+        title: String(val.title || "").trim(),
+        message: String(val.message || "").trim(),
+        type: validTypes.includes(val.type) ? val.type : "info",
+        updatedAt: val.updatedAt || setting.updatedAt || null,
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "حدث خطأ أثناء جلب الإشعار",
+      error: error.message,
+    });
+  }
+};
+
 // ✅ جديد: حذف توكن الإشعارات عند تسجيل الخروج
 exports.removePushToken = async (req, res) => {
   try {

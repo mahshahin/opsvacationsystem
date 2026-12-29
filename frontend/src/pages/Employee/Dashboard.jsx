@@ -13,6 +13,7 @@ import {
   FileText,
   ArrowLeft,
   Edit2,
+  Megaphone,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import EmployeeLayout from "../components/EmployeeLayout";
@@ -143,6 +144,7 @@ const Dashboard = () => {
   const [reason, setReason] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [currentShiftData, setCurrentShiftData] = useState(null);
+  const [announcement, setAnnouncement] = useState(null);
 
   /* الساعة الحية */
   useEffect(() => {
@@ -165,11 +167,13 @@ const Dashboard = () => {
           refreshEmployeeBalance(parsed.employeeCode);
           fetchMyRequests(parsed.employeeCode);
           fetchCurrentShift();
+          fetchAnnouncement();
 
           const interval = setInterval(() => {
             refreshEmployeeBalance(parsed.employeeCode);
             fetchMyRequests(parsed.employeeCode);
             fetchCurrentShift();
+            fetchAnnouncement();
           }, 15000);
 
           return () => clearInterval(interval);
@@ -220,6 +224,20 @@ const Dashboard = () => {
       }
     } catch (err) {
       console.error("خطأ في تحديث الرصيد", err);
+    }
+  };
+
+  const fetchAnnouncement = async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/employee/announcement`);
+      const data = await response.json();
+      if (response.ok && data.announcement && data.announcement.enabled && data.announcement.message) {
+        setAnnouncement(data.announcement);
+      } else {
+        setAnnouncement(null);
+      }
+    } catch (err) {
+      console.error("خطأ في جلب الإشعار", err);
     }
   };
 
@@ -414,6 +432,63 @@ const Dashboard = () => {
             </div>
           </div>
         </header>
+
+        {/* إشعار الإدارة إن وجد */}
+        {announcement && announcement.enabled && announcement.message && (() => {
+          const stylesMap = {
+            info: {
+              wrap: "border-blue-200 bg-blue-50 text-blue-900",
+              icon: "bg-blue-100 text-blue-600",
+              meta: "text-blue-600/80",
+            },
+            warning: {
+              wrap: "border-amber-200 bg-amber-50 text-amber-900",
+              icon: "bg-amber-100 text-amber-600",
+              meta: "text-amber-700/80",
+            },
+            urgent: {
+              wrap: "border-red-200 bg-red-50 text-red-900",
+              icon: "bg-red-100 text-red-600",
+              meta: "text-red-700/80",
+            },
+            success: {
+              wrap: "border-emerald-200 bg-emerald-50 text-emerald-900",
+              icon: "bg-emerald-100 text-emerald-600",
+              meta: "text-emerald-700/80",
+            },
+          };
+          const theme = stylesMap[announcement.type] || stylesMap.info;
+          return (
+            <div
+              className={`mb-6 flex items-start gap-3 rounded-2xl border p-4 shadow-sm sm:p-5 ${theme.wrap}`}
+            >
+              <div className={`shrink-0 rounded-xl p-2.5 ${theme.icon}`}>
+                {announcement.type === "urgent" || announcement.type === "warning" ? (
+                  <AlertTriangle size={20} />
+                ) : announcement.type === "success" ? (
+                  <CheckCircle size={20} />
+                ) : (
+                  <Megaphone size={20} />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                {announcement.title && (
+                  <h3 className="text-sm font-black sm:text-base">
+                    {announcement.title}
+                  </h3>
+                )}
+                <p className="mt-1 whitespace-pre-line text-xs leading-6 sm:text-sm">
+                  {announcement.message}
+                </p>
+                {announcement.updatedAt && (
+                  <span className={`mt-2 block text-[11px] font-medium ${theme.meta}`}>
+                    آخر تحديث: {new Date(announcement.updatedAt).toLocaleDateString("ar-EG")}
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* النوبة الحالية */}
         {currentShiftData && (
